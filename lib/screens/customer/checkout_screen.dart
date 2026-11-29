@@ -1,10 +1,15 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../models/app_user.dart';
+import '../../models/pengaturan.dart';
 import '../../providers/cart_provider.dart';
 import '../../services/order_service.dart';
+import '../../services/settings_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/formatters.dart';
+import '../../utils/image_helper.dart';
 
 class CheckoutScreen extends StatefulWidget {
   final AppUser user;
@@ -16,13 +21,49 @@ class CheckoutScreen extends StatefulWidget {
 
 class _CheckoutScreenState extends State<CheckoutScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _alamatC = TextEditingController();
+  late final TextEditingController _alamatC;
   final _catatanC = TextEditingController();
   DateTime? _tanggal;
-  String _metode = 'Transfer Bank';
+  String _metode = 'Bayar di Tempat';
+  Pengaturan? _p;
+  String? _bukti;
   bool _loading = false;
 
   static const _metodeList = ['Transfer Bank', 'QRIS', 'Bayar di Tempat'];
+
+  bool get _perluBukti => _metode == 'Transfer Bank' || _metode == 'QRIS';
+
+  @override
+  void initState() {
+    super.initState();
+    _alamatC = TextEditingController(text: widget.user.alamat);
+    _muatPengaturan();
+  }
+
+  Future<void> _muatPengaturan() async {
+    try {
+      final p = await SettingsService().ambil();
+      if (!mounted) return;
+      setState(() {
+        _p = p;
+        if (p.noRekening.isNotEmpty) {
+          _metode = 'Transfer Bank';
+        } else if (p.qris.isNotEmpty) {
+          _metode = 'QRIS';
+        }
+      });
+    } catch (_) {
+      // Jika gagal dimuat, hanya "Bayar di Tempat" yang tersedia
+    }
+  }
+
+  bool _tersedia(String m) {
+    final p = _p;
+    if (p == null) return m == 'Bayar di Tempat';
+    if (m == 'Transfer Bank') return p.noRekening.isNotEmpty;
+    if (m == 'QRIS') return p.qris.isNotEmpty;
+    return true;
+  }
 
   @override
   void dispose() {
@@ -50,11 +91,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     });
   }
 
+  Future<void> _pilihBukti() async {
+    final g = await pilihGambarBase64(
+      context,
+      maxWidth: 800,
+      quality: 70,
+      batas: 700000,
+    );
+    if (g != null) setState(() => _bukti = g);
+  }
+
   Future<void> _pesan() async {
     if (!_formKey.currentState!.validate()) return;
     if (_tanggal == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Pilih tanggal dan jam antar dulu')),
+      );
+      return;
+    }
+    if (_perluBukti && _bukti == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unggah bukti pembayaran dulu')),
       );
       return;
     }
@@ -70,6 +127,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         tanggalAntar: _tanggal!,
         catatan: _catatanC.text.trim(),
         metodeBayar: _metode,
+        bukti: _perluBukti ? _bukti : null,
       );
       cart.kosongkan();
       if (!mounted) return;
@@ -123,11 +181,189 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
       );
 
+  Widget _kotak({required Widget child}) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.light),
+        ),
+        child: child,
+      );
+
+  Widget _panelBayar(int total) {
+    final p = _p;
+    if (_metode == 'Bayar di Tempat' || p == null) {
+      return const Padding(
+        padding: EdgeInsets.only(top: 6),
+        child: Text(
+          'Pembayaran dilakukan saat pesanan diterima.',
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+      );
+    }
+
+    if (_metode == 'Transfer Bank') {
+      return _kotak(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Transfer ke rekening',
+                style: TextStyle(fontSize: 11, color: AppColors.muted)),
+            Text(
+              p.namaBank.isEmpty ? 'Bank' : p.namaBank,
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold, color: AppColors.dark),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    p.noRekening,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: p.noRekening));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Nomor rekening disalin')),
+                    );
+                  },
+                  icon: const Icon(Icons.copy, size: 16),
+                  label: const Text('Salin'),
+                ),
+              ],
+            ),
+            if (p.atasNama.isNotEmpty)
+              Text('a.n. ${p.atasNama}',
+                  style: const TextStyle(color: AppColors.dark)),
+            const Divider(height: 20),
+            Text(
+              'Jumlah transfer: ${formatRupiah(total)}',
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold, color: AppColors.dark),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // QRIS
+    return _kotak(
+      child: Column(
+        children: [
+          const Text('Scan QRIS berikut',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          Container(
+            width: 230,
+            height: 230,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.light),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.memory(
+                base64Decode(p.qris),
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) =>
+                    const Center(child: Text('QRIS tidak dapat dimuat')),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Bayar sesuai total: ${formatRupiah(total)}',
+            style: const TextStyle(
+                fontWeight: FontWeight.bold, color: AppColors.dark),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bagianBukti() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _judul('Bukti pembayaran'),
+        GestureDetector(
+          onTap: _pilihBukti,
+          child: Container(
+            width: double.infinity,
+            height: _bukti == null ? 110 : 230,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: _bukti == null ? AppColors.accent : AppColors.light,
+                width: 1.5,
+              ),
+            ),
+            child: _bukti == null
+                ? const Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.upload_file,
+                          size: 34, color: AppColors.primary),
+                      SizedBox(height: 4),
+                      Text('Ketuk untuk unggah bukti pembayaran'),
+                      Text('Wajib diisi',
+                          style: TextStyle(
+                              fontSize: 11, color: AppColors.muted)),
+                    ],
+                  )
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.memory(
+                      base64Decode(_bukti!),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) =>
+                          const Center(child: Text('Gambar rusak')),
+                    ),
+                  ),
+          ),
+        ),
+        if (_bukti != null)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              TextButton.icon(
+                onPressed: _pilihBukti,
+                icon: const Icon(Icons.swap_horiz),
+                label: const Text('Ganti'),
+              ),
+              TextButton.icon(
+                onPressed: () => setState(() => _bukti = null),
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Hapus'),
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.red.shade700,
+                ),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cart = context.watch<CartProvider>();
     final subtotal = cart.totalHarga;
     const ongkir = OrderService.ongkir;
+    final total = subtotal + ongkir;
+    final adaYangMati = _p != null && _metodeList.any((m) => !_tersedia(m));
 
     return Scaffold(
       appBar: AppBar(
@@ -197,6 +433,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   spacing: 8,
                   children: _metodeList.map((m) {
                     final aktif = _metode == m;
+                    final bisa = _tersedia(m);
                     return ChoiceChip(
                       label: Text(m),
                       selected: aktif,
@@ -207,25 +444,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         color: aktif ? Colors.white : AppColors.dark,
                         fontWeight: FontWeight.w600,
                       ),
-                      onSelected: (_) => setState(() => _metode = m),
+                      onSelected:
+                          bisa ? (_) => setState(() => _metode = m) : null,
                     );
                   }).toList(),
                 ),
-                const Padding(
-                  padding: EdgeInsets.only(top: 6),
-                  child: Text(
-                    'Detail pembayaran akan dikonfirmasi Ibu lewat WhatsApp.',
-                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                if (adaYangMati)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Metode berwarna abu-abu belum disiapkan Ibu.',
+                      style: TextStyle(fontSize: 11, color: AppColors.muted),
+                    ),
                   ),
-                ),
+                const SizedBox(height: 10),
+                _panelBayar(total),
+                if (_perluBukti) _bagianBukti(),
                 _judul('Ringkasan pesanan'),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.light),
-                  ),
+                _kotak(
                   child: Column(
                     children: [
                       ...cart.items.map((i) => _baris(
@@ -236,8 +472,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       _baris('Subtotal', formatRupiah(subtotal)),
                       _baris('Ongkos kirim', formatRupiah(ongkir)),
                       const Divider(),
-                      _baris('Total', formatRupiah(subtotal + ongkir),
-                          tebal: true),
+                      _baris('Total', formatRupiah(total), tebal: true),
                     ],
                   ),
                 ),

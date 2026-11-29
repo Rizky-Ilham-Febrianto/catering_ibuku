@@ -3,9 +3,12 @@ import '../models/makanan.dart';
 
 class CartItem {
   final Makanan makanan;
+  final bool promo;
   int jumlah;
-  CartItem({required this.makanan, required this.jumlah});
 
+  CartItem({required this.makanan, required this.jumlah, this.promo = false});
+
+  String get key => '${makanan.id}|${makanan.harga}';
   int get subtotal => makanan.harga * jumlah;
 }
 
@@ -17,24 +20,25 @@ class CartProvider extends ChangeNotifier {
   int get totalHarga => _items.values.fold(0, (s, i) => s + i.subtotal);
   bool get kosong => _items.isEmpty;
 
-  void tambah(Makanan m, int jumlah) {
-    if (_items.containsKey(m.id)) {
-      _items[m.id]!.jumlah += jumlah;
+  void tambah(Makanan m, int jumlah, {bool promo = false}) {
+    final key = '${m.id}|${m.harga}';
+    if (_items.containsKey(key)) {
+      _items[key]!.jumlah += jumlah;
     } else {
-      _items[m.id] = CartItem(makanan: m, jumlah: jumlah);
+      _items[key] = CartItem(makanan: m, jumlah: jumlah, promo: promo);
     }
     notifyListeners();
   }
 
-  void ubahJumlah(String id, int jumlah) {
-    if (_items.containsKey(id) && jumlah > 0) {
-      _items[id]!.jumlah = jumlah;
+  void ubahJumlah(String key, int jumlah) {
+    if (_items.containsKey(key) && jumlah > 0) {
+      _items[key]!.jumlah = jumlah;
       notifyListeners();
     }
   }
 
-  void hapus(String id) {
-    _items.remove(id);
+  void hapus(String key) {
+    _items.remove(key);
     notifyListeners();
   }
 

@@ -5,7 +5,9 @@ import '../providers/cart_provider.dart';
 
 class OrderService {
   static const ongkir = 10000; // ubah sesuai kebutuhan, 0 jika gratis
-  final _col = FirebaseFirestore.instance.collection('orders');
+  final _db = FirebaseFirestore.instance;
+
+  CollectionReference<Map<String, dynamic>> get _col => _db.collection('orders');
 
   Future<void> buat({
     required AppUser user,
@@ -14,9 +16,14 @@ class OrderService {
     required DateTime tanggalAntar,
     required String catatan,
     required String metodeBayar,
+    String? bukti,
   }) async {
     final subtotal = items.fold<int>(0, (s, i) => s + i.subtotal);
-    await _col.add({
+    final adaBukti = bukti != null && bukti.isNotEmpty;
+    final ref = _col.doc();
+    final batch = _db.batch();
+
+    batch.set(ref, {
       'userId': user.uid,
       'namaPelanggan': user.nama,
       'noHp': user.noHp,
@@ -35,9 +42,21 @@ class OrderService {
       'tanggalAntar': Timestamp.fromDate(tanggalAntar),
       'catatan': catatan,
       'metodeBayar': metodeBayar,
+      'adaBukti': adaBukti,
       'status': 'menunggu',
       'createdAt': FieldValue.serverTimestamp(),
     });
+
+    if (adaBukti) {
+      batch.set(_db.collection('bukti').doc(ref.id), {
+        'orderId': ref.id,
+        'userId': user.uid,
+        'foto': bukti,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
   }
 
   List<Pesanan> _urutkan(QuerySnapshot<Map<String, dynamic>> snap) {
@@ -49,10 +68,7 @@ class OrderService {
 
   // Sisi pelanggan: hanya pesanan miliknya
   Stream<List<Pesanan>> pesananSaya(String uid) {
-    return _col
-        .where('userId', isEqualTo: uid)
-        .snapshots()
-        .map(_urutkan);
+    return _col.where('userId', isEqualTo: uid).snapshots().map(_urutkan);
   }
 
   // Sisi admin: semua pesanan

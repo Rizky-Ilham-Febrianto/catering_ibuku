@@ -4,6 +4,7 @@ import '../../models/pesanan.dart';
 import '../../services/order_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/formatters.dart';
+import '../../widgets/filter_tanggal.dart';
 import '../../widgets/status_badge.dart';
 
 class PesananScreen extends StatefulWidget {
@@ -16,6 +17,8 @@ class PesananScreen extends StatefulWidget {
 
 class _PesananScreenState extends State<PesananScreen> {
   late final Stream<List<Pesanan>> _stream;
+  String _preset = 'semua';
+  DateTimeRange? _rentang;
 
   @override
   void initState() {
@@ -35,102 +38,129 @@ class _PesananScreenState extends State<PesananScreen> {
     );
   }
 
+  Widget _kosong(String ikon, String teks) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(ikon, style: const TextStyle(fontSize: 56)),
+            const SizedBox(height: 8),
+            Text(teks, style: const TextStyle(color: AppColors.muted)),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<Pesanan>>(
-      stream: _stream,
-      builder: (context, snap) {
-        if (snap.hasError) {
-          return Center(child: Text('Gagal memuat: ${snap.error}'));
-        }
-        if (!snap.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final list = snap.data!;
-        if (list.isEmpty) {
-          return const Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('📦', style: TextStyle(fontSize: 56)),
-                SizedBox(height: 8),
-                Text(
-                  'Belum ada pesanan',
-                  style: TextStyle(color: AppColors.muted),
-                ),
-              ],
-            ),
-          );
-        }
-        return ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: list.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 10),
-          itemBuilder: (context, i) {
-            final p = list[i];
-            return Material(
-              color: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: AppColors.light),
-              ),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: () => _lihatDetail(p),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            p.nomor,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.dark,
+    return Column(
+      children: [
+        FilterTanggalBar(
+          preset: _preset,
+          rentang: _rentang,
+          onChanged: (pr, r) => setState(() {
+            _preset = pr;
+            _rentang = r;
+          }),
+        ),
+        Expanded(
+          child: StreamBuilder<List<Pesanan>>(
+            stream: _stream,
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return Center(child: Text('Gagal memuat: ${snap.error}'));
+              }
+              if (!snap.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final semua = snap.data!;
+              if (semua.isEmpty) return _kosong('📦', 'Belum ada pesanan');
+
+              final list = semua
+                  .where((p) =>
+                      lolosFilterTanggal(p.tanggalMasuk, _preset, _rentang))
+                  .toList();
+              if (list.isEmpty) {
+                return _kosong('🗓️', 'Tidak ada pesanan pada tanggal ini');
+              }
+
+              return ListView.separated(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                itemCount: list.length + 1,
+                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                itemBuilder: (context, i) {
+                  if (i == 0) {
+                    return Text(
+                      '${list.length} pesanan',
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.muted),
+                    );
+                  }
+                  final p = list[i - 1];
+                  return Material(
+                    color: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: const BorderSide(color: AppColors.light),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => _lihatDetail(p),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  p.nomor,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.dark,
+                                  ),
+                                ),
+                                const Spacer(),
+                                StatusBadge(status: p.status),
+                              ],
                             ),
-                          ),
-                          const Spacer(),
-                          StatusBadge(status: p.status),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        p.ringkasan,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: AppColors.muted),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          const Icon(Icons.event,
-                              size: 14, color: AppColors.muted),
-                          const SizedBox(width: 4),
-                          Text(
-                            formatTanggal(p.tanggalAntar),
-                            style: const TextStyle(
-                                fontSize: 12, color: AppColors.muted),
-                          ),
-                          const Spacer(),
-                          Text(
-                            formatRupiah(p.total),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primary,
+                            const SizedBox(height: 8),
+                            Text(
+                              p.ringkasan,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: AppColors.muted),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                const Icon(Icons.event,
+                                    size: 14, color: AppColors.muted),
+                                const SizedBox(width: 4),
+                                Text(
+                                  formatTanggal(p.tanggalAntar),
+                                  style: const TextStyle(
+                                      fontSize: 12, color: AppColors.muted),
+                                ),
+                                const Spacer(),
+                                Text(
+                                  formatRupiah(p.total),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

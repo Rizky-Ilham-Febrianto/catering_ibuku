@@ -8,6 +8,7 @@ import 'laporan_screen.dart';
 import 'menu_list_screen.dart';
 import 'pengaturan_screen.dart';
 import 'pesanan_masuk_screen.dart';
+import 'promo_list_screen.dart';
 
 class AdminHome extends StatefulWidget {
   final AppUser user;
@@ -70,6 +71,18 @@ class _AdminHomeState extends State<AdminHome> {
             title: Text(_judul[_index]),
             backgroundColor: AppColors.dark,
             foregroundColor: Colors.white,
+            actions: [
+              if (_index == 1)
+                TextButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const PromoListScreen()),
+                  ),
+                  icon: const Icon(Icons.local_offer_outlined,
+                      color: Colors.white, size: 18),
+                  label: const Text('Promo',
+                      style: TextStyle(color: Colors.white)),
+                ),
+            ],
           ),
           body: body,
           bottomNavigationBar: NavigationBarTheme(

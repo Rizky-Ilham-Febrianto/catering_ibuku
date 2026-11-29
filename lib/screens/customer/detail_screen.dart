@@ -8,7 +8,8 @@ import '../../widgets/menu_image.dart';
 
 class DetailScreen extends StatefulWidget {
   final Makanan makanan;
-  const DetailScreen({super.key, required this.makanan});
+  final int? promoHarga; // diisi jika dibuka dari banner promo
+  const DetailScreen({super.key, required this.makanan, this.promoHarga});
 
   @override
   State<DetailScreen> createState() => _DetailScreenState();
@@ -16,6 +17,9 @@ class DetailScreen extends StatefulWidget {
 
 class _DetailScreenState extends State<DetailScreen> {
   late int _jumlah;
+
+  bool get _promo => widget.promoHarga != null;
+  int get _harga => widget.promoHarga ?? widget.makanan.harga;
 
   @override
   void initState() {
@@ -25,12 +29,23 @@ class _DetailScreenState extends State<DetailScreen> {
 
   void _tambahKeranjang() {
     final messenger = ScaffoldMessenger.of(context);
-    context.read<CartProvider>().tambah(widget.makanan, _jumlah);
+    final m = widget.makanan;
+    final item = _promo
+        ? Makanan(
+            id: m.id,
+            nama: m.nama,
+            harga: widget.promoHarga!,
+            deskripsi: m.deskripsi,
+            kategori: m.kategori,
+            foto: m.foto,
+            minPorsi: m.minPorsi,
+            tersedia: m.tersedia,
+          )
+        : m;
+    context.read<CartProvider>().tambah(item, _jumlah, promo: _promo);
     Navigator.of(context).pop();
     messenger.showSnackBar(
-      SnackBar(
-        content: Text('$_jumlah porsi ${widget.makanan.nama} masuk keranjang'),
-      ),
+      SnackBar(content: Text('$_jumlah porsi ${m.nama} masuk keranjang')),
     );
   }
 
@@ -59,6 +74,7 @@ class _DetailScreenState extends State<DetailScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
                         child: Text(
@@ -70,13 +86,27 @@ class _DetailScreenState extends State<DetailScreen> {
                           ),
                         ),
                       ),
-                      Text(
-                        formatRupiah(m.harga),
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
-                        ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          if (_promo)
+                            Text(
+                              formatRupiah(m.harga),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: AppColors.muted,
+                                decoration: TextDecoration.lineThrough,
+                              ),
+                            ),
+                          Text(
+                            formatRupiah(_harga),
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -84,6 +114,16 @@ class _DetailScreenState extends State<DetailScreen> {
                   Wrap(
                     spacing: 8,
                     children: [
+                      if (_promo)
+                        const Chip(
+                          label: Text('PROMO SPESIAL',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11)),
+                          backgroundColor: AppColors.green,
+                          side: BorderSide.none,
+                        ),
                       Chip(
                         label: Text(m.kategori),
                         backgroundColor: AppColors.light,
@@ -168,7 +208,7 @@ class _DetailScreenState extends State<DetailScreen> {
                   const Text('Total',
                       style: TextStyle(fontSize: 12, color: AppColors.muted)),
                   Text(
-                    formatRupiah(m.harga * _jumlah),
+                    formatRupiah(_harga * _jumlah),
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
