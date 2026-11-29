@@ -4,6 +4,7 @@ import '../../models/pesanan.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/stat_card.dart';
+import '../../widgets/status_badge.dart';
 
 class LaporanScreen extends StatefulWidget {
   final List<Pesanan> pesanan;
@@ -16,21 +17,140 @@ class LaporanScreen extends StatefulWidget {
 class _LaporanScreenState extends State<LaporanScreen> {
   int _hari = 7;
 
+  Widget _judul(String teks) => Text(
+        teks,
+        style: const TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.bold,
+          color: AppColors.dark,
+        ),
+      );
+
+  Widget _tileHari(DateTime d, List<Pesanan> list) {
+    final now = DateTime.now();
+    final hariIni = sameDay(d, now);
+    final omzet = list
+        .where((p) => p.status == 'selesai')
+        .fold<int>(0, (s, p) => s + p.total);
+    final namaHari = DateFormat('EEEE, d MMM', 'id_ID').format(d);
+    final urut = [...list]
+      ..sort((a, b) => b.tanggalMasuk.compareTo(a.tanggalMasuk));
+    final jam = DateFormat('HH:mm');
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.light),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: PageStorageKey('hari-${d.toIso8601String()}'),
+          initiallyExpanded: hariIni,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          shape: const Border(),
+          collapsedShape: const Border(),
+          title: Text(
+            hariIni ? 'Hari ini • $namaHari' : namaHari,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+              color: AppColors.dark,
+            ),
+          ),
+          subtitle: Text(
+            '${list.length} pesanan',
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+          trailing: Text(
+            formatRupiah(omzet),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: omzet > 0 ? AppColors.green : AppColors.muted,
+            ),
+          ),
+          children: urut
+              .map(
+                (p) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 40,
+                        child: Text(
+                          jam.format(p.tanggalMasuk),
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.muted),
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${p.nomor} • ${p.namaPelanggan}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                                color: AppColors.dark,
+                              ),
+                            ),
+                            Text(
+                              p.ringkasan,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 11, color: AppColors.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            formatRupiah(p.total),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: AppColors.dark,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          StatusBadge(status: p.status),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              )
+              .toList(),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final mulai = DateTime(now.year, now.month, now.day)
         .subtract(Duration(days: _hari - 1));
 
-    final selesai = widget.pesanan
-        .where((p) => p.status == 'selesai' && !p.tanggalMasuk.isBefore(mulai))
+    final periode = widget.pesanan
+        .where((p) => !p.tanggalMasuk.isBefore(mulai))
         .toList();
+    final selesai = periode.where((p) => p.status == 'selesai').toList();
 
     final omzet = selesai.fold<int>(0, (s, p) => s + p.total);
     final jumlah = selesai.length;
     final rata = jumlah == 0 ? 0 : omzet ~/ jumlah;
 
-    // Omzet per hari
+    // Pendapatan per hari (untuk grafik)
     final tanggalList =
         List.generate(_hari, (i) => mulai.add(Duration(days: i)));
     final omzetHari = tanggalList
@@ -51,6 +171,14 @@ class _LaporanScreenState extends State<LaporanScreen> {
       ..sort((a, b) => b.value.compareTo(a.value));
     final teratas = terlaris.take(5).toList();
     final maksPorsi = teratas.isEmpty ? 1 : teratas.first.value;
+
+    // Rincian per hari (semua status, hanya hari yang ada pesanan)
+    final perHari = <DateTime, List<Pesanan>>{};
+    for (final p in periode) {
+      final t = p.tanggalMasuk;
+      perHari.putIfAbsent(DateTime(t.year, t.month, t.day), () => []).add(p);
+    }
+    final hariUrut = perHari.keys.toList()..sort((a, b) => b.compareTo(a));
 
     final fmt = DateFormat('d MMM', 'id_ID');
 
@@ -107,14 +235,7 @@ class _LaporanScreenState extends State<LaporanScreen> {
           warna: const Color(0xFF3D85C6),
         ),
         const SizedBox(height: 20),
-        const Text(
-          'Pendapatan per Hari',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: AppColors.dark,
-          ),
-        ),
+        _judul('Pendapatan per Hari'),
         const SizedBox(height: 10),
         Container(
           padding: const EdgeInsets.fromLTRB(12, 16, 12, 10),
@@ -183,14 +304,7 @@ class _LaporanScreenState extends State<LaporanScreen> {
           ),
         ),
         const SizedBox(height: 20),
-        const Text(
-          'Menu Terlaris',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: AppColors.dark,
-          ),
-        ),
+        _judul('Menu Terlaris'),
         const SizedBox(height: 10),
         if (teratas.isEmpty)
           const Padding(
@@ -257,6 +371,26 @@ class _LaporanScreenState extends State<LaporanScreen> {
               }),
             ),
           ),
+        const SizedBox(height: 20),
+        _judul('Rincian per Hari'),
+        const SizedBox(height: 2),
+        const Text(
+          'Angka hijau = pendapatan dari pesanan Selesai. Ketuk untuk melihat pesanan hari itu.',
+          style: TextStyle(fontSize: 11, color: AppColors.muted),
+        ),
+        const SizedBox(height: 10),
+        if (hariUrut.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(20),
+            child: Center(
+              child: Text(
+                'Belum ada pesanan pada periode ini.',
+                style: TextStyle(color: AppColors.muted),
+              ),
+            ),
+          )
+        else
+          ...hariUrut.map((d) => _tileHari(d, perHari[d]!)),
       ],
     );
   }
