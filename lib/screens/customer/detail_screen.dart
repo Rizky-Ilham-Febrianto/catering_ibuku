@@ -5,6 +5,7 @@ import '../../providers/cart_provider.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/menu_image.dart';
+import '../../widgets/ulasan_menu_section.dart';
 
 class DetailScreen extends StatefulWidget {
   final Makanan makanan;
@@ -190,6 +191,8 @@ class _DetailScreenState extends State<DetailScreen> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 28),
+                  UlasanMenuSection(menuId: m.id),
                 ],
               ),
             ),

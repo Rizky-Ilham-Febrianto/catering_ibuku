@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../models/app_user.dart';
 import '../../models/pesanan.dart';
 import '../../services/order_service.dart';
 import '../../utils/app_colors.dart';
+import '../../utils/formatters.dart';
 import 'dashboard_screen.dart';
 import 'laporan_screen.dart';
 import 'menu_list_screen.dart';
 import 'pengaturan_screen.dart';
 import 'pesanan_masuk_screen.dart';
 import 'promo_list_screen.dart';
+import 'ulasan_admin_screen.dart';
 
 class AdminHome extends StatefulWidget {
   final AppUser user;
@@ -21,6 +24,9 @@ class AdminHome extends StatefulWidget {
 class _AdminHomeState extends State<AdminHome> {
   int _index = 0;
   late final Stream<List<Pesanan>> _stream;
+  final Set<String> _dikenal = {};
+  bool _awal = true;
+
   static const _judul = [
     'Dashboard',
     'Kelola Menu',
@@ -35,11 +41,52 @@ class _AdminHomeState extends State<AdminHome> {
     _stream = OrderService().semuaPesanan();
   }
 
+  void _cekPesananBaru(List<Pesanan> list) {
+    final baru = list
+        .where((p) => p.status == 'menunggu' && !_dikenal.contains(p.id))
+        .toList();
+    _dikenal.addAll(list.map((p) => p.id));
+    if (_awal) {
+      _awal = false;
+      return;
+    }
+    if (baru.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _tampilkanAlert(baru);
+    });
+  }
+
+  void _tampilkanAlert(List<Pesanan> baru) {
+    HapticFeedback.heavyImpact();
+    SystemSound.play(SystemSoundType.alert);
+    final teks = baru.length == 1
+        ? 'Pesanan baru dari ${baru.first.namaPelanggan} • '
+            '${formatRupiah(baru.first.total)}'
+        : '${baru.length} pesanan baru masuk';
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(teks),
+        duration: const Duration(seconds: 8),
+        backgroundColor: AppColors.dark,
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(
+          label: 'LIHAT',
+          textColor: AppColors.accent,
+          onPressed: () => setState(() => _index = 2),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<Pesanan>>(
       stream: _stream,
       builder: (context, snap) {
+        if (snap.hasData) _cekPesananBaru(snap.data!);
+
         final list = snap.data ?? [];
         final menunggu = list.where((p) => p.status == 'menunggu').length;
         final perluPesanan = _index == 0 || _index == 2 || _index == 3;
@@ -72,6 +119,15 @@ class _AdminHomeState extends State<AdminHome> {
             backgroundColor: AppColors.dark,
             foregroundColor: Colors.white,
             actions: [
+              if (_index == 0)
+                IconButton(
+                  tooltip: 'Ulasan pelanggan',
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => const UlasanAdminScreen()),
+                  ),
+                  icon: const Icon(Icons.star_rounded, color: AppColors.accent),
+                ),
               if (_index == 1)
                 TextButton.icon(
                   onPressed: () => Navigator.of(context).push(

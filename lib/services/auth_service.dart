@@ -37,7 +37,23 @@ class AuthService {
     await _auth.signInWithEmailAndPassword(email: email, password: password);
   }
 
-  Future<void> logout() => _auth.signOut();
+  Future<void> kirimResetPassword(String email) =>
+      _auth.sendPasswordResetEmail(email: email.trim());
+
+  Future<void> logout() async {
+    final uid = _auth.currentUser?.uid;
+    if (uid != null) {
+      try {
+        // Hapus token notifikasi supaya akun berikutnya di HP ini tidak
+        // menerima notifikasi milik akun sebelumnya
+        await _db
+            .collection('users')
+            .doc(uid)
+            .update({'fcmToken': FieldValue.delete()});
+      } catch (_) {}
+    }
+    await _auth.signOut();
+  }
 
   Stream<AppUser?> userStream(String uid) {
     return _db.collection('users').doc(uid).snapshots().map((doc) {
@@ -61,6 +77,9 @@ class AuthService {
   Future<void> ubahFoto(String uid, String foto) =>
       _db.collection('users').doc(uid).update({'foto': foto});
 
+  Future<void> simpanFcmToken(String uid, String token) =>
+      _db.collection('users').doc(uid).update({'fcmToken': token});
+
   static String pesanError(FirebaseAuthException e) {
     switch (e.code) {
       case 'email-already-in-use':
@@ -73,6 +92,8 @@ class AuthService {
       case 'user-not-found':
       case 'wrong-password':
         return 'Email atau kata sandi salah';
+      case 'too-many-requests':
+        return 'Terlalu banyak percobaan, coba lagi beberapa saat lagi';
       case 'network-request-failed':
         return 'Tidak ada koneksi internet';
       default:

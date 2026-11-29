@@ -6,6 +6,7 @@ import '../../utils/app_colors.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/filter_tanggal.dart';
 import '../../widgets/status_badge.dart';
+import 'ulasan_form_screen.dart';
 
 class PesananScreen extends StatefulWidget {
   final AppUser user;
@@ -258,6 +259,22 @@ class _DetailPesanan extends StatelessWidget {
           _baris('Subtotal', formatRupiah(p.subtotal)),
           _baris('Ongkos kirim', formatRupiah(p.ongkir)),
           _baris('Total', formatRupiah(p.total), tebal: true),
+          if (p.status == 'selesai') ...[
+                      const SizedBox(height: 20),
+                      ElevatedButton.icon(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => UlasanFormScreen(pesanan: p),
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.accent,
+                          foregroundColor: AppColors.dark,
+                        ),
+                        icon: const Icon(Icons.star_rounded),
+                        label: const Text('Beri / Ubah Ulasan'),
+                      ),
+                    ],
           if (p.status == 'menunggu') ...[
             const SizedBox(height: 20),
             OutlinedButton(
